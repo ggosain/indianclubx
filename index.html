@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-<title>Indianclubx Event Manager</title>
+<title>IndianClubX Event Manager</title>
 
 <style>
 body{
@@ -65,268 +65,753 @@ color:#111;
 border-radius:6px;
 font-size:18px;
 }
+
+#status{
+margin-top:10px;
+color:#00ccff;
+}
 </style>
 </head>
 
 <body>
 
-<h2>Indianclubx Event Manager</h2>
+<h2>IndianClubX Event Manager</h2>
 
 <div id="tokenDiv">
-<h3>Enter Eventbrite Token</h3>
-<input id="tokenInput" type="password" placeholder="Enter token">
+
+<h3>Enter PIN</h3>
+
+<input
+id="pinInput"
+type="password"
+inputmode="numeric"
+maxlength="8"
+placeholder="8-digit PIN"
+autocomplete="off"
+>
+
 <button onclick="startSession()">Start Session</button>
+
+<div id="status"></div>
+
 </div>
+
 
 <div id="app" style="display:none;">
 
+<button onclick="logout()">Logout</button>
+
 <h3>Search Event</h3>
-<input id="search" placeholder="Keyword: afro / heel / bollywood">
+
+<input
+id="search"
+placeholder="Keyword: afro / heel / bollywood"
+onkeyup="searchEvents()"
+>
+
 <button onclick="searchEvents()">Search</button>
 
 <div id="events"></div>
 
 <hr>
 
-<h3>Ticket Classes</h3>
+<h3 id="ticketHeading">Ticket Classes</h3>
 
 <div>
+
 <b>Total Event Capacity:</b>
 
 <input id="eventCap" placeholder="Leave blank">
 
-<button onclick="updateEventCapacity()">Update Event Capacity</button>
+<button onclick="updateEventCapacity()">
+Update Event Capacity
+</button>
 
 Quick:
 
-<button class="quick-btn" onclick="setEventCapacity(50)">50</button>
-<button class="quick-btn" onclick="setEventCapacity(70)">70</button>
-<button class="quick-btn" onclick="setEventCapacity(90)">90</button>
+<button
+class="quick-btn"
+onclick="setEventCapacity(50)">
+50
+</button>
+
+<button
+class="quick-btn"
+onclick="setEventCapacity(70)">
+70
+</button>
+
+<button
+class="quick-btn"
+onclick="setEventCapacity(90)">
+90
+</button>
 
 </div>
 
-<div id="currentCap" style="margin-top:10px;font-size:20px;color:#00ccff;"></div>
+<div
+id="currentCap"
+style="margin-top:10px;font-size:20px;color:#00ccff;">
+</div>
 
 <div id="tickets"></div>
 
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
 
 <script>
 
-let SESSION_KEY="eb_session"
-let sessionDuration=30*60*1000
-let tokenEncrypted=null
-let allEvents=[]
-let currentEventId=null
+const API_BASE =
+"https://events-api.tixrocket.com";
 
-const ORG_ID="1545139268353"
+const SESSION_KEY =
+"eb_session";
 
-function startSession(){
+const SESSION_DURATION =
+30 * 60 * 1000;
 
-let token=document.getElementById("tokenInput").value
+let allEvents = [];
+let currentEventId = null;
 
-if(!token) return alert("Enter token")
 
-tokenEncrypted=CryptoJS.AES.encrypt(token,"IndianclubxSecretKey").toString()
+/* =========================
+   LOGIN
+========================= */
 
-let sessionData={token:tokenEncrypted,start:Date.now()}
+async function startSession(){
 
-sessionStorage.setItem(SESSION_KEY,JSON.stringify(sessionData))
+const pin =
+document
+.getElementById("pinInput")
+.value
+.trim();
 
-document.getElementById("tokenDiv").style.display="none"
-document.getElementById("app").style.display="block"
+if(!/^\d{8}$/.test(pin)){
 
-loadAllEvents()
+alert("Enter your 8-digit PIN");
 
-}
-
-function getToken(){
-
-let data=JSON.parse(sessionStorage.getItem(SESSION_KEY))
-
-if(!data) return null
-
-if(Date.now()-data.start>sessionDuration){
-
-alert("Session expired")
-
-sessionStorage.removeItem(SESSION_KEY)
-
-location.reload()
-
-return null
+return;
 
 }
 
-let bytes=CryptoJS.AES.decrypt(data.token,"IndianclubxSecretKey")
+const status =
+document.getElementById("status");
 
-return bytes.toString(CryptoJS.enc.Utf8)
+status.textContent =
+"Signing in...";
+
+try{
+
+const res =
+await fetch(
+`${API_BASE}/login`,
+{
+method:"POST",
+
+headers:{
+"Content-Type":"application/json"
+},
+
+body:JSON.stringify({
+pin:pin
+})
+}
+);
+
+const data =
+await res.json();
+
+if(!res.ok){
+
+status.textContent = "";
+
+alert(
+data.error ||
+"Login failed"
+);
+
+return;
 
 }
+
+sessionStorage.setItem(
+SESSION_KEY,
+JSON.stringify({
+token:data.sessionToken,
+start:Date.now()
+})
+);
+
+document
+.getElementById("pinInput")
+.value = "";
+
+showApp();
+
+await loadAllEvents();
+
+}
+
+catch(error){
+
+console.error(error);
+
+status.textContent = "";
+
+alert(
+"Unable to connect to event server"
+);
+
+}
+
+}
+
+
+/* =========================
+   SESSION
+========================= */
+
+function getSessionToken(){
+
+const raw =
+sessionStorage.getItem(
+SESSION_KEY
+);
+
+if(!raw)
+return null;
+
+try{
+
+const data =
+JSON.parse(raw);
+
+if(
+!data.token ||
+!data.start
+){
+
+sessionStorage.removeItem(
+SESSION_KEY
+);
+
+return null;
+
+}
+
+if(
+Date.now() - data.start >
+SESSION_DURATION
+){
+
+sessionStorage.removeItem(
+SESSION_KEY
+);
+
+return null;
+
+}
+
+return data.token;
+
+}
+
+catch{
+
+sessionStorage.removeItem(
+SESSION_KEY
+);
+
+return null;
+
+}
+
+}
+
+
+function showApp(){
+
+document
+.getElementById("tokenDiv")
+.style.display =
+"none";
+
+document
+.getElementById("app")
+.style.display =
+"block";
+
+}
+
+
+function logout(){
+
+sessionStorage.removeItem(
+SESSION_KEY
+);
+
+location.reload();
+
+}
+
+
+/* =========================
+   API HELPER
+========================= */
+
+async function apiFetch(
+path,
+options={}
+){
+
+const token =
+getSessionToken();
+
+if(!token){
+
+alert("Session expired");
+
+logout();
+
+throw new Error(
+"Session expired"
+);
+
+}
+
+const headers =
+new Headers(
+options.headers || {}
+);
+
+headers.set(
+"Authorization",
+"Bearer " + token
+);
+
+if(options.body){
+
+headers.set(
+"Content-Type",
+"application/json"
+);
+
+}
+
+const res =
+await fetch(
+API_BASE + path,
+{
+...options,
+headers
+}
+);
+
+if(res.status === 401){
+
+sessionStorage.removeItem(
+SESSION_KEY
+);
+
+alert(
+"Session expired. Please enter your PIN again."
+);
+
+location.reload();
+
+throw new Error(
+"Session expired"
+);
+
+}
+
+return res;
+
+}
+
+
+/* =========================
+   LOAD EVENTS
+========================= */
 
 async function loadAllEvents(){
 
-let token=getToken()
-if(!token) return
+allEvents = [];
 
-allEvents=[]
+let page = 1;
 
-let page=1
+try{
 
 while(true){
 
-let res=await fetch(`https://www.eventbriteapi.com/v3/organizations/${ORG_ID}/events/?status=live&page=${page}&page_size=200`,{
+const res =
+await apiFetch(
+`/events?page=${page}`
+);
 
-headers:{Authorization:"Bearer "+token}
+const data =
+await res.json();
 
-})
+if(!res.ok){
 
-let data=await res.json()
+throw new Error(
+data.error ||
+"Unable to load events"
+);
 
-if(!data.events || data.events.length===0) break
+}
 
-allEvents=allEvents.concat(data.events)
+if(
+!data.events ||
+data.events.length === 0
+){
 
-if(!data.pagination.has_more_items) break
-
-page++
+break;
 
 }
 
-console.log("Live events loaded:",allEvents.length)
+allEvents =
+allEvents.concat(
+data.events
+);
+
+if(
+!data.pagination ||
+!data.pagination.has_more_items
+){
+
+break;
 
 }
+
+page++;
+
+}
+
+console.log(
+"Live events loaded:",
+allEvents.length
+);
+
+document
+.getElementById("status")
+.textContent = "";
+
+}
+
+catch(error){
+
+console.error(error);
+
+alert(
+"Unable to load Eventbrite events"
+);
+
+}
+
+}
+
+
+/* =========================
+   SEARCH
+========================= */
 
 function searchEvents(){
 
-let keyword=document.getElementById("search").value.toLowerCase()
+const keyword =
+document
+.getElementById("search")
+.value
+.toLowerCase()
+.trim();
 
-let results=allEvents.filter(e=>e.name.text.toLowerCase().includes(keyword))
+const results =
+allEvents.filter(
+e =>
+e.name &&
+e.name.text &&
+e.name.text
+.toLowerCase()
+.includes(keyword)
+);
 
-let container=document.getElementById("events")
+const container =
+document.getElementById(
+"events"
+);
 
-container.innerHTML=""
+container.innerHTML = "";
 
-if(results.length===0){
+if(results.length === 0){
 
-container.innerHTML="No live events found"
+container.innerHTML =
+"No live events found";
 
-return
+return;
 
 }
 
 results.forEach(e=>{
 
-let imgUrl=e.logo && e.logo.url ? e.logo.url : ""
+const imgUrl =
+e.logo &&
+e.logo.url
+?
+e.logo.url
+:
+"";
 
-container.innerHTML+=`
+container.innerHTML += `
 <div class="event">
 
-${imgUrl ? `<img src="${imgUrl}">` : ""}
-
-<b>${e.name.text}</b><br>
-
-Event ID: ${e.id}<br>
-
-<button onclick="loadTickets('${e.id}')">Manage Tickets</button>
-
-</div>
-`
-
-})
-
+${imgUrl
+?
+`<img src="${imgUrl}" alt="">`
+:
+""
 }
 
-async function loadTickets(eventId){
-
-currentEventId=eventId
-
-let token=getToken()
-if(!token) return
-
-let res=await fetch(`https://www.eventbriteapi.com/v3/events/${eventId}/ticket_classes/`,{
-
-headers:{Authorization:"Bearer "+token}
-
-})
-
-let data=await res.json()
-
-let container=document.getElementById("tickets")
-
-container.innerHTML=""
-
-data.ticket_classes.forEach(t=>{
-
-let price=t.cost ? t.cost.value/100 : 0
-
-container.innerHTML+=`
-
-<div class="ticket">
-
-<b>${t.name}</b><br><br>
-
-Price $
-
-<input id="price_${t.id}" value="${price}">
-
-Capacity
-
-<input id="cap_${t.id}" value="${t.quantity_total}">
-
-Quick:
-
-<button class="quick-btn" onclick="changeTicketCapacity('${t.id}',10)">+10</button>
-
-<button class="quick-btn" onclick="changeTicketCapacity('${t.id}',-10)">-10</button>
+<b>${escapeHtml(e.name.text)}</b>
 
 <br><br>
 
-<button onclick="updateTicket('${eventId}','${t.id}')">Update Ticket</button>
+Event ID:
+${e.id}
+
+<br>
+
+<button
+onclick="loadTickets('${e.id}')">
+Manage Tickets
+</button>
+
+</div>
+`;
+
+});
+
+}
+
+
+/* =========================
+   TICKETS
+========================= */
+
+async function loadTickets(
+eventId
+){
+
+currentEventId =
+eventId;
+
+const heading =
+document.getElementById("ticketHeading");
+
+const container =
+document.getElementById("tickets");
+
+const selectedEvent =
+allEvents.find(
+e => String(e.id) === String(eventId)
+);
+
+heading.textContent =
+selectedEvent
+? "Ticket Classes — " + selectedEvent.name.text
+: "Ticket Classes";
+
+container.innerHTML =
+"<p>Loading ticket classes...</p>";
+
+heading.scrollIntoView({
+behavior:"smooth",
+block:"start"
+});
+
+const res =
+await apiFetch(
+`/events/${eventId}/ticket-classes`
+);
+
+const data =
+await res.json();
+
+if(!res.ok){
+
+alert(
+data.error ||
+"Unable to load tickets"
+);
+
+return;
+
+}
+
+container.innerHTML = "";
+
+if(
+!data.ticket_classes ||
+data.ticket_classes.length === 0
+){
+
+container.innerHTML =
+"No ticket classes found";
+
+return;
+
+}
+
+data.ticket_classes.forEach(
+t=>{
+
+const price =
+t.cost
+?
+t.cost.value / 100
+:
+0;
+
+container.innerHTML += `
+
+<div class="ticket">
+
+<b>${escapeHtml(t.name)}</b>
+
+<br><br>
+
+Price $
+
+<input
+id="price_${t.id}"
+type="number"
+step="0.01"
+min="0"
+value="${price}"
+>
+
+Capacity
+
+<input
+id="cap_${t.id}"
+type="number"
+step="1"
+min="0"
+value="${t.quantity_total ?? ""}"
+>
+
+Quick:
+
+<button
+class="quick-btn"
+onclick="changeTicketCapacity('${t.id}',10)">
++10
+</button>
+
+<button
+class="quick-btn"
+onclick="changeTicketCapacity('${t.id}',-10)">
+-10
+</button>
+
+<br><br>
+
+<button
+onclick="updateTicket('${eventId}','${t.id}')">
+Update Ticket
+</button>
 
 </div>
 
-`
+`;
 
-})
+});
 
-displayEventCapacity(eventId)
-
-}
-
-function changeTicketCapacity(ticketId,delta){
-
-let input=document.getElementById("cap_"+ticketId)
-
-let current=parseInt(input.value)||0
-
-current+=delta
-
-if(current<0) current=0
-
-input.value=current
+displayEventCapacity(
+eventId
+);
 
 }
 
-async function updateTicket(eventId,ticketId){
 
-let token=getToken()
-if(!token) return
+/* =========================
+   CAPACITY BUTTONS
+========================= */
 
-let price=document.getElementById("price_"+ticketId).value*100
+function changeTicketCapacity(
+ticketId,
+delta
+){
 
-let cap=document.getElementById("cap_"+ticketId).value
+const input =
+document.getElementById(
+"cap_" + ticketId
+);
 
-let res=await fetch(`https://www.eventbriteapi.com/v3/events/${eventId}/ticket_classes/${ticketId}/`,{
+let current =
+parseInt(
+input.value
+) || 0;
 
+current += delta;
+
+if(current < 0)
+current = 0;
+
+input.value =
+current;
+
+}
+
+
+/* =========================
+   UPDATE TICKET
+========================= */
+
+async function updateTicket(
+eventId,
+ticketId
+){
+
+const priceInput =
+document.getElementById(
+"price_" + ticketId
+);
+
+const capInput =
+document.getElementById(
+"cap_" + ticketId
+);
+
+const price =
+Math.round(
+parseFloat(
+priceInput.value
+) * 100
+);
+
+const cap =
+parseInt(
+capInput.value
+);
+
+if(
+Number.isNaN(price) ||
+Number.isNaN(cap)
+){
+
+alert(
+"Enter a valid price and capacity"
+);
+
+return;
+
+}
+
+const res =
+await apiFetch(
+`/events/${eventId}/ticket-classes/${ticketId}`,
+{
 method:"POST",
-
-headers:{
-Authorization:"Bearer "+token,
-"Content-Type":"application/json"
-},
 
 body:JSON.stringify({
 ticket_class:{
@@ -334,76 +819,194 @@ cost:`AUD,${price}`,
 quantity_total:cap
 }
 })
-
-})
-
-if(res.ok) alert("Ticket updated")
-
-else alert("Update failed")
-
 }
-
-async function displayEventCapacity(eventId){
-
-let token=getToken()
-if(!token) return
-
-let res=await fetch(`https://www.eventbriteapi.com/v3/events/${eventId}/`,{
-
-headers:{Authorization:"Bearer "+token}
-
-})
-
-let data=await res.json()
-
-document.getElementById("currentCap").innerHTML=
-"Current Total Capacity: "+(data.capacity || "N/A")
-
-}
-
-async function updateEventCapacity(){
-
-if(!currentEventId) return alert("Load event first")
-
-let newCap=document.getElementById("eventCap").value
-
-let token=getToken()
-if(!token) return
-
-let res=await fetch(`https://www.eventbriteapi.com/v3/events/${currentEventId}/`,{
-
-method:"POST",
-
-headers:{
-Authorization:"Bearer "+token,
-"Content-Type":"application/json"
-},
-
-body:JSON.stringify({
-event:{capacity:parseInt(newCap)}
-})
-
-})
+);
 
 if(res.ok){
 
-alert("Event capacity updated")
+alert(
+"Ticket updated"
+);
 
-displayEventCapacity(currentEventId)
+await loadTickets(
+eventId
+);
+
+}
+
+else{
+
+const data =
+await res.json()
+.catch(()=>({}));
+
+alert(
+data.error ||
+"Update failed"
+);
 
 }
 
-else alert("Update failed")
+}
+
+
+/* =========================
+   EVENT CAPACITY
+========================= */
+
+async function displayEventCapacity(
+eventId
+){
+
+const res =
+await apiFetch(
+`/events/${eventId}`
+);
+
+const data =
+await res.json();
+
+if(!res.ok)
+return;
+
+document
+.getElementById(
+"currentCap"
+)
+.textContent =
+"Current Total Capacity: " +
+(
+data.capacity ??
+"N/A"
+);
 
 }
 
-async function setEventCapacity(n){
 
-document.getElementById("eventCap").value=n
+async function updateEventCapacity(){
 
-updateEventCapacity()
+if(!currentEventId){
+
+alert(
+"Load event first"
+);
+
+return;
 
 }
+
+const newCap =
+parseInt(
+document
+.getElementById("eventCap")
+.value
+);
+
+if(
+Number.isNaN(newCap) ||
+newCap < 0
+){
+
+alert(
+"Enter a valid capacity"
+);
+
+return;
+
+}
+
+const res =
+await apiFetch(
+`/events/${currentEventId}`,
+{
+method:"POST",
+
+body:JSON.stringify({
+event:{
+capacity:newCap
+}
+})
+}
+);
+
+if(res.ok){
+
+alert(
+"Event capacity updated"
+);
+
+await displayEventCapacity(
+currentEventId
+);
+
+}
+
+else{
+
+const data =
+await res.json()
+.catch(()=>({}));
+
+alert(
+data.error ||
+"Update failed"
+);
+
+}
+
+}
+
+
+async function setEventCapacity(
+n
+){
+
+document
+.getElementById(
+"eventCap"
+)
+.value = n;
+
+await updateEventCapacity();
+
+}
+
+
+/* =========================
+   SECURITY
+========================= */
+
+function escapeHtml(value){
+
+return String(value)
+.replaceAll("&","&amp;")
+.replaceAll("<","&lt;")
+.replaceAll(">","&gt;")
+.replaceAll('"',"&quot;")
+.replaceAll("'","&#039;");
+
+}
+
+
+/* =========================
+   RESTORE SESSION
+========================= */
+
+window.addEventListener(
+"DOMContentLoaded",
+async ()=>{
+
+if(
+getSessionToken()
+){
+
+showApp();
+
+await loadAllEvents();
+
+}
+
+});
 
 </script>
 
